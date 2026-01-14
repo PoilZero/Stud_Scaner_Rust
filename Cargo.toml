@@ -1,0 +1,17 @@
+[package]
+name = "stud_scaner_rs"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+default-net = "0.17"
+eframe = "0.27"
+ipnet = "2.9"
+mysql = "24"
+pnet = "0.34"
+rand = "0.8"
+rfd = "0.14"
+rayon = "1.10"
+ssh2 = "0.9"
+suppaftp = "6"
