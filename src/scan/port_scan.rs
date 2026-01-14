@@ -25,7 +25,6 @@ pub struct PortScanner {
     protocols: Vec<Protocol>,
     targets: Vec<IpAddr>,
     portlist: Vec<u16>,
-    delay: Duration,
     thread_limit: usize,
     i18n: I18n,
     brute: Arc<BruteLauncher>,
@@ -39,7 +38,6 @@ impl PortScanner {
             protocols,
             targets,
             portlist,
-            delay: Duration::from_secs(10),
             thread_limit: 256,
             i18n,
             brute: Arc::new(BruteLauncher::new(i18n.lang())),
@@ -64,12 +62,11 @@ impl PortScanner {
             let protocol = *protocol;
             let ports = self.portlist.clone();
             let i18n = self.i18n;
-            let delay = self.delay;
             let thread_limit = self.thread_limit;
             let brute = Arc::clone(&self.brute);
             let src_ipv4 = self.src_ipv4;
             handles.push(std::thread::spawn(move || {
-                scan_protocol(protocol, ip, ports, delay, thread_limit, i18n, brute, src_ipv4)
+                scan_protocol(protocol, ip, ports, thread_limit, i18n, brute, src_ipv4)
             }));
         }
 
@@ -115,7 +112,6 @@ fn scan_protocol(
     protocol: Protocol,
     ip: IpAddr,
     portlist: Vec<u16>,
-    delay: Duration,
     thread_limit: usize,
     i18n: I18n,
     brute: Arc<BruteLauncher>,
@@ -123,6 +119,7 @@ fn scan_protocol(
 ) -> HashMap<u16, PortStatus> {
     let output = Arc::new(Mutex::new(HashMap::new()));
     let print_lock = Arc::new(Mutex::new(()));
+    let timeout = protocol_timeout(protocol);
 
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(thread_limit)
@@ -132,12 +129,12 @@ fn scan_protocol(
     pool.install(|| {
         portlist.par_iter().for_each(|port| {
             let status = match protocol {
-                Protocol::Tcp => scan_tcp_connect(ip, *port, delay),
-                Protocol::Udp => scan_udp(ip, *port, delay),
-                Protocol::Fin => scan_fin(ip, *port, delay, src_ipv4),
-                Protocol::Syn => scan_syn(ip, *port, delay, src_ipv4),
-                Protocol::Ack => scan_ack(ip, *port, delay, src_ipv4),
-                Protocol::Xmas => scan_xmas(ip, *port, delay, src_ipv4),
+                Protocol::Tcp => scan_tcp_connect(ip, *port, timeout),
+                Protocol::Udp => scan_udp(ip, *port, timeout),
+                Protocol::Fin => scan_fin(ip, *port, timeout, src_ipv4),
+                Protocol::Syn => scan_syn(ip, *port, timeout, src_ipv4),
+                Protocol::Ack => scan_ack(ip, *port, timeout, src_ipv4),
+                Protocol::Xmas => scan_xmas(ip, *port, timeout, src_ipv4),
                 _ => PortStatus::Closed,
             };
 
@@ -167,6 +164,16 @@ fn scan_protocol(
         .unwrap_or_else(|err| err.into_inner())
         .clone();
     snapshot
+}
+
+fn protocol_timeout(protocol: Protocol) -> Duration {
+    match protocol {
+        Protocol::Tcp => Duration::from_secs(10),
+        Protocol::Udp => Duration::from_millis(100),
+        Protocol::Fin | Protocol::Syn | Protocol::Ack => Duration::from_secs(1),
+        Protocol::Xmas => Duration::from_secs(5),
+        _ => Duration::from_secs(1),
+    }
 }
 
 fn scan_tcp_connect(ip: IpAddr, port: u16, timeout: Duration) -> PortStatus {
